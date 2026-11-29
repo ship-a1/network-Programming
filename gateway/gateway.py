@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import itertools
 import json
 import logging
 import time
@@ -86,6 +87,21 @@ class TcpSession:
     pong_received: bool = False
     missed_pongs: int = 0
     reconnect_started_at: float | None = None
+    resync_req_id: str = ""
+
+
+_CONTROL_IDS = itertools.count(1)
+
+
+def control_req_id(kind: str) -> str:
+    """为 TCP 控制消息生成非空 req_id。
+
+    PROTOCOL.md 第 2 节规定 req_id 必填，只有 CLIENT_RENDER / METRICS /
+    MOCK_STATE 三种 WS 侧消息可留空。HELLO / RESYNC / PING 走 TCP 到 A，
+    A 的 _validate_envelope 会拒绝空 req_id（ERROR 1003），导致握手失败、
+    心跳失效并触发无限重连。
+    """
+    return f"gw-{kind.lower()}-{next(_CONTROL_IDS)}"
 
 
 def envelope(kind: str, role: str, data: dict[str, Any], req_id: str = "", **extra: Any) -> dict[str, Any]:
@@ -107,7 +123,8 @@ async def ws_handler(request: web.Request) -> web.StreamResponse:
     mock: MockState = request.app[MOCK_STATE]
     try:
         if request.app[MOCK_MODE]:
-            await ws.send_json(envelope("MOCK_STATE", "server", mock.snapshot()))
+            initial = mock.snapshot()
+            await ws.send_json(envelope("MOCK_STATE", "server", initial, seq=initial["seq"]))
             await mock_ws_loop(request, ws, role, mock)
         else:
             await backend_connection_loop(request.app, role, room, ws)
@@ -142,7 +159,8 @@ async def mock_ws_loop(request: web.Request, ws: web.WebSocketResponse, role: st
             if payload.get("ver", 1) != 1:
                 await ws.send_json(envelope("ERROR", role, {"code": 1004, "msg": "不支持的协议版本"}, payload["req_id"], code=1004, msg="不支持的协议版本"))
                 continue
-            if payload.get("type") in BUSINESS_TYPES:
+            # QUERY 是只读查询，响应为 SNAPSHOT 而非 ACK，不计入 tcp_ack_rate 分母。
+            if payload.get("type") in BUSINESS_TYPES and payload.get("type") != "QUERY":
                 request.app[METRICS].request_sent(payload)
             else:
                 request.app[METRICS].log("out", payload)
@@ -162,6 +180,9 @@ async def backend_connection_loop(app: web.Application, role: str, room: str, ws
     had_disconnect = False
     disconnect_started: float | None = None
     pending_requests: dict[str, PendingRequest] = {}
+    # client_id 在整个 WS 生命周期内固定。A 用 (client_id, req_id) 做去重键，
+    # 若每次重连都换 client_id，重连后重发的未完成请求会被当成新请求而重复取号。
+    client_id = f"{role}-{time.time_ns()}"
     while not ws.closed:
         writer: asyncio.StreamWriter | None = None
         session: TcpSession | None = None
@@ -169,10 +190,9 @@ async def backend_connection_loop(app: web.Application, role: str, room: str, ws
             reader, writer = await asyncio.wait_for(
                 asyncio.open_connection(app[TCP_HOST], app[TCP_PORT]), timeout=HANDSHAKE_TIMEOUT_SECONDS
             )
-            client_id = f"{role}-{time.time_ns()}"
             hello = envelope("HELLO", "gateway", {
                 "role": role, "room": room, "client_id": client_id
-            })
+            }, control_req_id("HELLO"))
             app[METRICS].log("out", hello)
             await write_frame(writer, hello)
             hello_ack = await asyncio.wait_for(read_frame(reader), timeout=HANDSHAKE_TIMEOUT_SECONDS)
@@ -185,12 +205,14 @@ async def backend_connection_loop(app: web.Application, role: str, room: str, ws
                     sequences.last_seq = max(sequences.last_seq, hello_ack["seq"])
             app[TCP_CLIENTS].add(writer)
             LOG.info("TCP ready role=%s room=%s client_id=%s seq=%s", role, room or "-", client_id, hello_ack.get("seq"))
-            resync = envelope("RESYNC", "gateway", {"last_seq": app[SEQUENCES].last_seq})
+            resync_id = control_req_id("RESYNC")
+            resync = envelope("RESYNC", "gateway", {"last_seq": app[SEQUENCES].last_seq}, resync_id)
             app[METRICS].log("out", resync)
             await write_frame(writer, resync)
             session = TcpSession(
                 writer=writer, ws=ws, metrics=app[METRICS], pending=pending_requests,
                 reconnect_started_at=disconnect_started,
+                resync_req_id=resync_id,
             )
             for req_id, pending_request in pending_requests.items():
                 await send_tcp(session, pending_request.message)
@@ -302,7 +324,7 @@ async def heartbeat_loop(session: TcpSession) -> None:
                 if session.missed_pongs >= MAX_MISSED_PONGS:
                     raise ConnectionError("three consecutive PONG responses missed")
         session.pong_received = False
-        ping = envelope("PING", "gateway", {"ts": time.time()})
+        ping = envelope("PING", "gateway", {"ts": time.time()}, control_req_id("PING"))
         await send_tcp(session, ping)
         session.metrics.log("out", ping)
         ping_sent = True
@@ -338,10 +360,17 @@ async def ws_to_tcp(
             payload.setdefault("role", role)
             payload.setdefault("data", {})
             req_id = payload["req_id"]
-            if payload.get("type") in BUSINESS_TYPES:
+            is_query = payload.get("type") == "QUERY"
+            if payload.get("type") in BUSINESS_TYPES and not is_query:
                 session.metrics.request_sent(payload)
             else:
                 session.metrics.log("out", payload)
+            if is_query:
+                # QUERY 是只读查询，响应是 SNAPSHOT 而非 ACK；B 自己会定期重试。
+                # 不建 pending、不重发，也不计入 tcp_ack_rate 的分母，避免握手期
+                # 的快照请求把成功率拉低。
+                await send_tcp(session, payload)
+                continue
             pending_request = PendingRequest(message=payload)
             session.pending[req_id] = pending_request
             await send_tcp(session, payload)
@@ -370,9 +399,11 @@ async def tcp_to_ws(app: web.Application, reader: asyncio.StreamReader, session:
                 seq = message.get("seq")
                 async with app[STATE_LOCK]:
                     sequences = app[SEQUENCES]
-                    if isinstance(seq, int) and (
-                        seq <= sequences.last_broadcast_seq or seq < sequences.last_seq
-                    ):
+                    # 判旧只依据「已广播过的最大 seq」。不能拿 last_seq（它包含
+                    # ACK / SNAPSHOT / PONG 的 seq）来过滤：并发取号时较大 seq 的
+                    # ACK 可能先于较小 seq 的广播被处理，会把广播误判成旧帧丢掉，
+                    # 使候诊大屏漏掉更新。状态帧是全量快照，跳到最新一条即可。
+                    if isinstance(seq, int) and seq <= sequences.last_broadcast_seq:
                         continue
                     if isinstance(seq, int):
                         sequences.last_broadcast_seq = seq
@@ -388,7 +419,12 @@ async def tcp_to_ws(app: web.Application, reader: asyncio.StreamReader, session:
                     pending_request = session.pending.pop(req_id, None) if req_id else None
                     if pending_request and pending_request.retry_task:
                         pending_request.retry_task.cancel()
-                if kind == "SNAPSHOT" and session.reconnect_started_at is not None:
+                # 落后时 A 回 SNAPSHOT；未落后时按契约回 ACK（携带 RESYNC 的 req_id）。
+                # 两种都算恢复完成，否则无状态变化时重连会漏掉 reconnect_ms 样本。
+                if session.reconnect_started_at is not None and (
+                    kind == "SNAPSHOT"
+                    or (kind == "ACK" and message.get("req_id") == session.resync_req_id)
+                ):
                     session.metrics.reconnect_finished((time.time() - session.reconnect_started_at) * 1000)
                     session.reconnect_started_at = None
                 session.metrics.response_received(message)

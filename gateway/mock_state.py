@@ -39,7 +39,7 @@ class MockState:
         now = time.time()
 
         if kind == "QUERY":
-            return [self._envelope("SNAPSHOT", req_id, role, self.snapshot(), code=0)]
+            return [self._envelope("SNAPSHOT", req_id, role, self.snapshot(), code=0, seq=self.seq)]
         if kind == "REGISTER":
             ticket_no = f"A{self.next_ticket:03d}"
             self.next_ticket += 1
