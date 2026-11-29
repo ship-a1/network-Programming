@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="医院门诊叫号与候诊信息系统">
+<title>医生工作台 · 门诊叫号系统</title>
+<link rel="stylesheet" href="css/style.css">
+<script src="js/common.js" defer></script>
+<script src="js/doctor.js" defer></script>
+</head>
+<body class="page-doctor">
+<a class="skip-link" href="#main">跳至主要内容</a>
+<header class="site-header"><a class="brand" href="index.html"><span class="brand-mark" aria-hidden="true">+</span><span>门诊叫号系统<small>OUTPATIENT SERVICE</small></span></a>
+<nav aria-label="主导航"><a href="index.html">首页</a><a href="register.html">门诊挂号</a><a href="doctor.html" aria-current="page">医生工作台</a><a href="display.html">候诊大屏</a><a href="net.html">网络信息</a></nav>
+<span class="connection"><i aria-hidden="true"></i>服务未连接</span></header>
+<main id="main" class="container"><div class="page-heading"><h1>医生工作台</h1><div class="doctor-identity"><span class="avatar" aria-hidden="true">陈</span><div><strong id="doctor-name">陈医生</strong><span id="doctor-location">内科 · 3 号诊室</span></div></div></div>
+<section class="doctor-summary" aria-label="科室统计"><div><span>科室候诊</span><strong id="summary-waiting">8</strong><small>人</small></div><div><span>科室已过号</span><strong id="summary-skipped">2</strong><small>人</small></div><div><span>科室已完成</span><strong id="summary-done">16</strong><small>人</small></div></section>
+<div class="doctor-layout"><section class="card"><div class="card-heading"><h2>诊室工作区</h2><span class="pill">内科</span></div><label for="room">当前诊室</label><select id="room"><option value="3">3 号诊室</option><option value="1">1 号诊室</option><option value="2">2 号诊室</option></select><div class="doctor-current"><span id="selected-room">3 号诊室 · 当前号码</span><strong id="doctor-ticket">A003</strong><span id="doctor-state">正在叫号</span></div><button class="button primary full" type="button" data-operation="叫号">叫下一位 →</button><div class="action-grid"><button class="button secondary" type="button" data-operation="重叫">重叫</button><button class="button secondary" type="button" data-operation="完成">完成就诊</button></div><div class="skip-zone"><div><h3>患者未到？</h3><p id="skip-help">请先重叫确认，再将当前号码标记为过号。</p></div><button class="button warning" type="button" data-operation="过号" aria-describedby="skip-help">过号</button></div><p id="doctor-notice" class="notice" role="status" aria-live="polite">服务未连接，暂时无法提交操作。</p></section><section class="card"><div class="card-heading"><h2>候诊队列</h2><span id="doctor-count" class="pill">8 人候诊</span></div><ol id="doctor-queue" class="doctor-queue"></ol></section></div></main>
+<footer class="site-footer"><span>门诊服务中心</span><span>有序候诊 · 按号就诊</span></footer>
+</body></html>
+

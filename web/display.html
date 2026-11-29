@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="医院门诊叫号与候诊信息系统">
+<title>门诊候诊信息 · 门诊叫号系统</title>
+<link rel="stylesheet" href="css/style.css">
+<script src="js/common.js" defer></script>
+<script src="js/display.js" defer></script>
+</head>
+<body class="page-display">
+<a class="skip-link" href="#main">跳至主要内容</a>
+<header class="site-header"><a class="brand" href="index.html"><span class="brand-mark" aria-hidden="true">+</span><span>门诊叫号系统<small>OUTPATIENT SERVICE</small></span></a>
+<nav aria-label="主导航"><a href="index.html">首页</a><a href="register.html">门诊挂号</a><a href="doctor.html">医生工作台</a><a href="display.html" aria-current="page">候诊大屏</a><a href="net.html">网络信息</a></nav>
+<span class="connection"><i aria-hidden="true"></i>服务未连接</span></header>
+<main id="main" class="container"><div class="screen-heading"><div><p class="screen-kicker">门诊候诊信息</p><h1><span id="display-dept">内科</span>候诊区</h1></div><span class="screen-service">请按叫号顺序就诊</span></div>
+<div class="waiting-screen">
+<section class="display-current" aria-labelledby="calling-title"><div class="calling-main"><p class="eyebrow" id="calling-title"><span class="calling-light"></span>正在叫号</p><div class="calling-pair"><strong id="display-ticket" aria-live="polite" aria-atomic="true">A003</strong><div class="room-block"><span>请前往</span><b id="display-room">3 号诊室</b><span>就诊</span></div></div></div><div class="current-doctor"><span>接诊医生</span><b id="display-doctor">陈医生</b><span id="display-dept-detail">内科门诊</span></div></section>
+<section class="card screen-queue"><div class="card-heading"><h2>候诊队列</h2><span id="display-count" class="pill">8 人等候</span></div><div class="queue-column-head"><span>顺序</span><span>候诊号码</span><span>状态</span></div><ol id="display-queue" class="display-queue"></ol></section>
+</div>
+<div class="display-bottom"><span><i class="status-dot"></i>服务未连接</span><span>最后更新时间：<time id="last-updated">—</time></span></div>
+<div class="ticker" aria-label="候诊提示"><span class="ticker-title">温馨提示</span><div class="ticker-window"><p>请留意屏幕叫号，叫到号码后前往对应诊室。　｜　请保持候诊区安静，照顾好老人和儿童。　｜　如有身体不适，请及时联系现场工作人员。　｜　请保管好随身物品，感谢您的配合。</p></div></div></main>
+<footer class="site-footer"><span>门诊服务中心</span><span>有序候诊 · 按号就诊</span></footer>
+</body></html>
+

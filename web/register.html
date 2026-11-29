@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="医院门诊叫号与候诊信息系统">
+<title>门诊挂号 · 门诊叫号系统</title>
+<link rel="stylesheet" href="css/style.css">
+<script src="js/common.js" defer></script>
+<script src="js/register.js" defer></script>
+</head>
+<body class="page-register">
+<a class="skip-link" href="#main">跳至主要内容</a>
+<header class="site-header"><a class="brand" href="index.html"><span class="brand-mark" aria-hidden="true">+</span><span>门诊叫号系统<small>OUTPATIENT SERVICE</small></span></a>
+<nav aria-label="主导航"><a href="index.html">首页</a><a href="register.html" aria-current="page">门诊挂号</a><a href="doctor.html">医生工作台</a><a href="display.html">候诊大屏</a><a href="net.html">网络信息</a></nav>
+<span class="connection"><i aria-hidden="true"></i>服务未连接</span></header>
+<main id="main" class="container"><div class="page-heading"><h1>门诊挂号</h1><span class="pill">门诊服务</span></div>
+<div class="two-columns"><section class="card"><div class="card-heading"><h2>填写挂号信息</h2></div><form id="register-form"><label for="dept">就诊科室</label><select id="dept" name="dept"><optgroup label="内科门诊"><option value="A">普通内科</option><option value="E">心血管内科</option><option value="F">呼吸与危重症医学科</option><option value="G">消化内科</option><option value="H">神经内科</option><option value="I">内分泌科</option><option value="J">肾内科</option><option value="K">血液内科</option><option value="L">风湿免疫科</option><option value="M">老年医学科</option></optgroup><optgroup label="外科门诊"><option value="B">普通外科</option><option value="N">骨科</option><option value="O">泌尿外科</option><option value="P">神经外科</option><option value="Q">胸外科</option><option value="R">血管外科</option><option value="S">肛肠外科</option><option value="T">烧伤整形外科</option></optgroup><optgroup label="妇产与儿童门诊"><option value="U">妇科</option><option value="V">产科</option><option value="C">儿科</option><option value="W">儿童保健科</option></optgroup><optgroup label="五官与口腔门诊"><option value="X">眼科</option><option value="D">耳鼻咽喉科</option><option value="Y">口腔科</option></optgroup><optgroup label="皮肤与感染门诊"><option value="Z">皮肤科</option><option value="AA">感染性疾病科</option></optgroup><optgroup label="中医与康复门诊"><option value="AB">中医科</option><option value="AC">康复医学科</option><option value="AD">疼痛科</option></optgroup><optgroup label="其他专科门诊"><option value="AE">全科医学科</option><option value="AF">肿瘤科</option><option value="AG">临床心理科</option><option value="AH">营养门诊</option></optgroup></select><label for="patient-name">姓名</label><input id="patient-name" name="name" maxlength="20" placeholder="请输入姓名" autocomplete="off" required><button class="button primary full register-submit" type="submit">确认挂号 →</button></form><p id="register-notice" class="notice" role="status" aria-live="polite">服务未连接，暂时无法挂号。</p><div class="tips"><h3>就诊提示</h3><p>挂号成功后，请关注对应科室的候诊叫号信息。</p></div></section>
+<section class="card ticket-card"><div class="card-heading"><h2 id="ticket-title">取号结果</h2><span class="pill" id="ticket-status">尚未取号</span></div><div class="ticket-center"><span id="ticket-dept">普通内科</span><strong id="my-ticket" class="ticket-placeholder">尚未取号</strong><p id="ticket-help">挂号成功后，候诊号码将在这里显示。</p></div><div class="ticket-stats"><div><span>前方等待人数</span><b id="ahead-count">—</b></div><div><span>当前候诊人数</span><b id="waiting-count">8</b></div></div></section></div>
+<section class="card section-gap"><div class="card-heading"><h2><span id="queue-dept">普通内科</span>候诊队列</h2><span class="pill">按号就诊</span></div><ol class="queue-list" id="register-queue"></ol></section></main>
+<footer class="site-footer"><span>门诊服务中心</span><span>有序候诊 · 按号就诊</span></footer>
+</body></html>
+
