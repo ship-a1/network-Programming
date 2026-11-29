@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="医院门诊叫号与候诊信息系统">
+<title>网络通信信息 · 门诊叫号系统</title>
+<link rel="stylesheet" href="css/style.css">
+<script src="js/common.js" defer></script>
+<script src="js/net.js" defer></script>
+</head>
+<body class="page-net">
+<a class="skip-link" href="#main">跳至主要内容</a>
+<header class="site-header"><a class="brand" href="index.html"><span class="brand-mark" aria-hidden="true">+</span><span>门诊叫号系统<small>OUTPATIENT SERVICE</small></span></a>
+<nav aria-label="主导航"><a href="index.html">首页</a><a href="register.html">门诊挂号</a><a href="doctor.html">医生工作台</a><a href="display.html">候诊大屏</a><a href="net.html" aria-current="page">网络信息</a></nav>
+<span class="connection"><i aria-hidden="true"></i>服务未连接</span></header>
+<main id="main" class="container">
+<div class="page-heading"><div><h1>网络通信信息</h1></div></div>
+
+<div id="network-notice" class="notice metrics-notice" role="status" aria-live="polite">指标尚未采集，等待服务连接。</div>
+<section class="metric-grid" aria-label="通信指标">
+<article class="card metric"><h2>WebSocket / TCP 连接</h2><p><strong id="metric-connections">—</strong><span>个 / 个</span></p><small>浏览器连接与后端连接</small></article><article class="card metric"><h2>请求响应时间</h2><p><strong id="metric-rtt">—</strong><span>ms</span></p><small>业务请求至 ACK 的耗时</small></article><article class="card metric"><h2>候诊屏更新延迟</h2><p><strong id="metric-lag">—</strong><span>ms</span></p><small>状态下发至页面更新</small></article><article class="card metric"><h2>断线重连时间</h2><p><strong id="metric-reconnect">—</strong><span>ms</span></p><small>断线至恢复完整状态</small></article></section>
+<div class="two-columns section-gap"><section class="card"><div class="card-heading"><h2>传输接收率</h2><span class="pill" id="rate-status">暂无数据</span></div><div class="rate-row"><span><b>TCP</b><small>关键操作 · 请求确认</small></span><strong id="tcp-rate">—</strong></div><div class="rate-row"><span><b>UDP</b><small>非关键状态副本 · 对照实验</small></span><strong id="udp-rate">—</strong></div><p class="field-help">接入后由网关提供实测数据，浏览器不直接收发 UDP。</p></section><section class="card"><div class="card-heading"><h2>连接概况</h2><span id="network-status" class="status-label">暂无数据</span></div><dl class="connection-details"><div><dt>浏览器 → 网关</dt><dd id="ws-status">尚未接入</dd></div><div><dt>网关 → TCP 服务端</dt><dd id="tcp-status">暂无数据</dd></div><div><dt>指标更新时间</dt><dd id="metrics-updated">暂无数据</dd></div></dl></section></div>
+<section class="card section-gap"><div class="card-heading"><h2>消息日志</h2><span id="log-badge" class="pill">暂无消息</span></div><div class="table-scroll" tabindex="0" role="region" aria-label="消息日志表格，可横向滚动"><table><thead><tr><th scope="col">时间</th><th scope="col">方向</th><th scope="col">消息类型</th><th scope="col">请求编号</th><th scope="col">结果码</th><th scope="col">状态版本</th></tr></thead><tbody id="message-log"></tbody></table></div></section>
+</main>
+<footer class="site-footer"><span>门诊服务中心</span><span>有序候诊 · 按号就诊</span></footer>
+</body></html>
+
