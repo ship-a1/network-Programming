@@ -93,6 +93,57 @@ class MockGatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(snapshot["type"], "SNAPSHOT")
         await ws.close()
 
+    async def test_mock_supports_parallel_rooms(self):
+        ws = await self.client.ws_connect("/ws?role=doctor&room=1")
+        await ws.receive_json()  # Initial MOCK_STATE
+        counter = 0
+
+        async def operation(kind, data):
+            nonlocal counter
+            counter += 1
+            await ws.send_json({
+                "ver": 1, "type": kind, "req_id": f"multi-{counter}",
+                "ts": time.time(), "role": "doctor", "data": data,
+            })
+            first = await ws.receive_json()
+            if first["type"] == "ACK":
+                second = await ws.receive_json()
+                self.assertEqual(second["type"], "STATE_UPDATE")
+                return first, second
+            return first, None
+
+        for _ in range(3):
+            await operation("REGISTER", {"dept": "A"})
+
+        called = []
+        for room in ("1", "2", "3"):
+            ack, update = await operation("CALL_NEXT", {"room": room})
+            self.assertEqual(ack["type"], "ACK")
+            called.append(ack["data"]["ticket_no"])
+
+        self.assertEqual(called, ["A001", "A002", "A003"])
+        self.assertEqual(set(update["data"]["rooms"]), {"1", "2", "3"})
+        self.assertEqual(update["data"]["rooms"]["1"], {"ticket_no": "A001"})
+        self.assertIsInstance(update["data"]["current"], dict)
+
+        # 同一 room 再叫号应回 ERROR 2003，且 seq 不变
+        error, _ = await operation("CALL_NEXT", {"room": "2"})
+        self.assertEqual(error["type"], "ERROR")
+        self.assertEqual(error["code"], 2003)
+        await ws.send_json({
+            "ver": 1, "type": "QUERY", "req_id": "multi-query",
+            "ts": time.time(), "role": "doctor", "data": {},
+        })
+        snapshot = await ws.receive_json()
+        self.assertEqual(snapshot["type"], "SNAPSHOT")
+        self.assertEqual(snapshot["seq"], update["seq"])
+
+        # FINISH 1 号诊室的票，其余 room 保持不变
+        ack, update = await operation("FINISH", {"ticket_no": "A001"})
+        self.assertEqual(ack["type"], "ACK")
+        self.assertEqual(set(update["data"]["rooms"]), {"2", "3"})
+        await ws.close()
+
 
 class StaticHostingTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):

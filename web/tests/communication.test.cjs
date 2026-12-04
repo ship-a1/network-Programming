@@ -119,6 +119,23 @@ test("display reports CLIENT_RENDER only after accepted STATE_UPDATE handler", (
   const reports = ws.sent.filter(m => m.type === "CLIENT_RENDER");
   assert.equal(reports.length, 1); assert.equal(reports[0].req_id, ""); assert.equal(reports[0].data.seq, 1);
 });
+test("multi-room snapshot accepted; current stays a single object", () => {
+  const h = harness(); const ws = h.connect(); let warnings = 0;
+  h.client.on("warning", () => warnings++);
+  const rooms = { "1": { ticket_no: "A001" }, "2": { ticket_no: "A002" }, "3": { ticket_no: "A003" } };
+  ws.push(h.state(6, "SNAPSHOT", {
+    current: { ticket_no: "A003", room: "3", called_ts: 1 },
+    waiting: [{ ticket_no: "A004" }], rooms
+  }));
+  assert.equal(warnings, 0);
+  assert.equal(h.client.ready, true);
+  assert.equal(h.client.lastSeq, 6);
+  assert.deepEqual(Object.keys(h.client.state.rooms).sort(), ["1", "2", "3"]);
+  for (const [room, ticket] of Object.entries(rooms)) {
+    assert.equal(h.client.state.rooms[room].ticket_no, ticket.ticket_no);
+  }
+  assert.equal(h.client.state.current.room, "3");
+});
 test("read-only demo and file URL do not create sockets", async () => {
   const h = harness("display", { demo: true }); h.client.start();
   assert.equal(h.Socket.all.length, 0); assert.equal(h.client.ready, false); assert.equal(h.client.state.waiting.length, 8);
@@ -198,6 +215,13 @@ test("page scripts render received state, guard buttons, and accept only confirm
     if (role === "doctor") {
       assert.equal(nodes["doctor-ticket"].textContent, "A003");
       assert.equal(nodes["summary-skipped"].textContent, "0"); assert.equal(buttons[0].disabled, false);
+      // 多诊室：rooms 三条、current 指向 room=2 的 A002；room=3 的医生页必须仍取 A003
+      ws.push(h.state(2, "STATE_UPDATE", {
+        waiting: [], current: { ticket_no: "A002", room: "2" },
+        rooms: { "1": { ticket_no: "A001" }, "2": { ticket_no: "A002" }, "3": { ticket_no: "A003" } },
+        stats: { skipped: 0, done: 2 }
+      }));
+      assert.equal(nodes["doctor-ticket"].textContent, "A003");
       ws.close(); assert(buttons.every(b => b.disabled));
     }
     if (role === "display") {

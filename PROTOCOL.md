@@ -92,7 +92,7 @@
 |---|---|---|---|---|
 | `REGISTER` | WS+TCP | `register` | `{dept:"A", name:"测试001"}`（虚构姓名，可空） | `ACK`，`data` 带回 `{ticket_no, pos}` |
 | `QUERY` | WS+TCP | 任意 | `{}` | `SNAPSHOT`（全量队列） |
-| `CALL_NEXT` | WS+TCP | `doctor` | `{room:"3"}` | `ACK`，`data` 带回 `{ticket_no, room}`；队列空回 `2001` |
+| `CALL_NEXT` | WS+TCP | `doctor` | `{room:"3"}` | `ACK`，`data` 带回 `{ticket_no, room}`；队列空回 `2001`；**该 `room` 已有正在就诊票回 `2003`** |
 | `RECALL` | WS+TCP | `doctor` | `{ticket_no:"A003"}` | `ACK`（重叫当前号，不改变队列顺序，`seq` +1） |
 | `SKIP` | WS+TCP | `doctor` | `{ticket_no}` | `ACK`（过号，状态置 `skipped`） |
 | `FINISH` | WS+TCP | `doctor` | `{ticket_no}` | `ACK`（完成就诊，状态置 `done`） |
@@ -143,18 +143,19 @@
   "seq": 42,
   "current": {"ticket_no": "A003", "room": "3", "called_ts": 1732200123.456},
   "waiting": [
-    {"ticket_no": "A004", "dept": "A", "created_ts": 1732200120.1, "state": "waiting"},
-    {"ticket_no": "A005", "dept": "A", "created_ts": 1732200121.9, "state": "waiting"}
+    {"ticket_no": "A007", "dept": "A", "created_ts": 1732200120.1, "state": "waiting"},
+    {"ticket_no": "A008", "dept": "A", "created_ts": 1732200121.9, "state": "waiting"}
   ],
-  "rooms": {"3": {"ticket_no": "A003"}},
-  "stats": {"total": 5, "waiting": 2, "done": 2, "skipped": 1},
+  "rooms": {"1": {"ticket_no": "A001"}, "2": {"ticket_no": "A002"}, "3": {"ticket_no": "A003"}},
+  "stats": {"total": 8, "waiting": 2, "done": 2, "skipped": 1},
   "ts_server": 1732200123.456
 }
 ```
 
 - `ticket_no`：单科室原型，格式 `A` + 三位序号（`A001` 起，A 端递增，不复用）。
 - `state` 枚举：`waiting` / `calling` / `skipped` / `done`。
-- `current` 为 `null` 表示尚未叫号。
+- `rooms` 为**按诊室分组**的字典：key 是 `room`（诊室号字符串），value 是该诊室唯一的正在就诊票。**每个 `room` 至多一条**，不同 `room` 可同时各有一条；`CALL_NEXT` 的占用判定以 `room` 为单位。
+- `current` 恒为**单个对象**（或 `null`），表示最近一次叫号的票；`null` 表示当前没有任何正在就诊票。多诊室并行时完整状态以 `rooms` 为准，`current` 只是其中最近被叫的一条。**B 的 `common.js` 依赖此单对象结构，不得改成数组或字典。**
 - `waiting` 为**有序数组**，顺序即队列顺序；B 直接按数组顺序渲染，不得自行排序或推算。
 
 ### 4.2 `seq` 规则（一致性的核心）
@@ -178,7 +179,7 @@
 | `1004` | 协议版本不支持（`ver != 1`） | 回 `ERROR`，提示统一版本 |
 | `2001` | 队列为空（`CALL_NEXT` 时） | 医生页提示「暂无候诊」 |
 | `2002` | 票号不存在 | 医生页提示 |
-| `2003` | 票号当前状态不允许该操作 | 医生页提示 |
+| `2003` | 业务状态不允许：票号状态不符，或该诊室已有正在就诊票 | 医生页提示（如「该诊室已有患者正在就诊」） |
 | `2004` | 重复请求（`req_id` 已处理） | **A 不重复执行业务**，直接回上一次结果（`code:0`），用于超时重试去重 |
 | `3001` | 未 `HELLO` / 连接未登记 | C 重新建连并发 `HELLO` |
 | `4001` | 服务端内部错误 | 记入日志，`net.html` 标红 |
@@ -205,7 +206,7 @@
 
 1. **连接建立**：打开页面 → `common.js` 连 `ws://...?role=...&room=...` → C 为该 WS 建一条 TCP 到 9000 → 发 `HELLO{role, room, client_id}` → A 回 `HELLO_ACK{seq}` → C 标记 ready，开始转发。
 2. **患者取号**：`REGISTER` → C 登记 `req_id` 与 `send_ts` 并透传 → A 加锁生成票号、入队、`seq+1` → 回 `ACK`（同 `req_id`，含 `ticket_no/pos`）→ **同时**向所有连接广播 `STATE_UPDATE` → C 按 `req_id` 把 `ACK` 回原 WS，把 `STATE_UPDATE` 推给所有 WS。
-3. **医生叫号**：`CALL_NEXT{room}` → A 取队首、设 `current`、`seq+1` → `ACK` + 广播；`display` 渲染最新当前号与后续队列，`doctor` 页更新按钮状态。
+3. **医生叫号**：`CALL_NEXT{room}` → A 取队首、设 `calling`、`seq+1` → `ACK` + 广播；`display` 渲染最近叫号与后续队列，`doctor` 页按 `rooms[room]` 更新自己的号。占用判定**按 `room`**：不同 room 可同时各有一个正在就诊票（`rooms` 汇总多条），同一 room 重复叫号回 `2003`。
 4. **大屏实时更新**：`display` 收到 `STATE_UPDATE` → 更新 DOM → 立即发 `CLIENT_RENDER{seq, rendered_ts}`；C 计算屏更新延迟（第 8 节）。全程无需手动刷新。
 5. **多用户并发**：每个 tab 一条 WS↔TCP；A 用 `Lock` 串行化状态变更，`seq` 全局单调；广播发给全部连接，所有 `display` 页看到同一份队列。
 6. **超时重试**：C 2 s 未收 `ACK` → 同 `req_id` 重发 → A 命中去重缓存，回同一结果，不产生第二个票号。
@@ -261,11 +262,13 @@
 | 场景 | 操作 | 涉及消息 | 现场观察点 |
 |---|---|---|---|
 | 1 患者取号 | 挂号页点击「取号」 | `REGISTER` → `ACK` → `STATE_UPDATE` | 自动生成票号与队列位置 |
-| 2 医生叫号 | 医生页点击「叫号」 | `CALL_NEXT` → `ACK` → `STATE_UPDATE` | 当前就诊号自动更新 |
+| 2 医生叫号 | 医生页点击「叫号」 | `CALL_NEXT` → `ACK` → `STATE_UPDATE` | 当前就诊号自动更新；不同 `room` 可并行叫号，`rooms` 各占一条 |
 | 3 大屏实时更新 | 无操作 | `STATE_UPDATE` → `CLIENT_RENDER` | 不手动刷新即同步 |
 | 4 多用户同时访问 | 同时开多个浏览器窗口 | 多条 WS↔TCP、`seq` 广播 | 共享同一份队列；A 端连接数 = tab 数 |
 | 5 断线重连 | 关闭/刷新一个页面再连 | `HELLO` → `RESYNC` → `SNAPSHOT` | `seq` 与 `waiting` 与重连前一致 |
 | 6 网络通信信息展示 | 打开 `net.html` | `METRICS` + `msg_log` + `udp` 统计 | 消息类型、RTT、连接状态、TCP/UDP 接收率对照 |
+
+> **多诊室并行（场景 2 / 4 的扩展）**：三个医生页分别选 `room=1/2/3` 依次叫号 → `rooms` 同时含三条、`seq` 连续 +3、票号互不重复；同一 room 再叫号回 `2003`；`FINISH` 其中一个 room 的票，其余 room 保持不变。
 
 > 场景 6 的 TCP/UDP 对照数据来自第 1.3 节的 C 内部通道；关键叫号操作始终走 TCP + ACK，符合选题说明「UDP 用于非关键状态更新实验」。
 
@@ -281,6 +284,21 @@
 | 非法 JSON | 帧内容为非 JSON 文本 | 回 `ERROR 1001`，连接保持 |
 | 重复 `req_id` | 同一 `req_id` 发两次 `REGISTER` | 只生成一个票号，第二次回同一结果（`2004` 或原 `code:0`） |
 | 并发取号 | 5 条连接同时 `REGISTER` | 票号连续且不重复，`seq` 递增无跳变，广播 5 条 `STATE_UPDATE` |
+| **多诊室并行叫号** | 队列有 ≥3 张票，依次 `CALL_NEXT{room:"1"/"2"/"3"}` | 三个 `ACK` 各带不同票号；`rooms` 含 3 条；`seq` 连续 +3；`current` 仍为单对象 |
+| **同诊室重复叫号** | 同一 `room` 连续两次 `CALL_NEXT` | 第二次回 `ERROR 2003`「该诊室已有患者正在就诊」，`seq` 不变、不再发票 |
+| **跨诊室完成不串台** | `FINISH{ticket_no}` 结束 room=1 的票 | 仅 `rooms["1"]` 消失，`rooms["2"]` / `rooms["3"]` 保持不变 |
 | 旧 `seq` | 人为推送 `seq` 更小的 `STATE_UPDATE` | B / C 丢弃，不渲染、不回退 |
 | 未 HELLO | 建连后直接发业务消息 | 回 `ERROR 3001` |
 | 重连恢复 | 断线 → 重连 → `RESYNC{last_seq}` | 收到 `SNAPSHOT`，`waiting` 与断线前一致 |
+
+---
+
+## 11. 变更记录
+
+| 日期 | 变更 | 兼容性 |
+|---|---|---|
+| 2026-12-03 | `rooms` 由「最多一条」放宽为「按 `room` 分组，可多条」；`CALL_NEXT` 占用判定由「全局唯一 `calling`」改为「同一 `room` 唯一」；`2003` 文案收窄为「该诊室已有患者正在就诊」；`current` 明确为「最近一次叫号」的单对象 | **非破坏性语义放宽**：字段名、类型、信封结构均未改变，`ver` 仍为 `1` |
+
+- **本次不递增 `ver`**：`rooms` 一直是 `dict`、`current` 一直是单对象，旧客户端读到多条 `rooms` 也能正常工作（`doctor.js` 本来就按 `room` 取值）。若递增 `ver`，反而必须同步修改 A 的 `_validate_envelope`、B 的 `common.js` 与 `envelope()`、C 的 `mock_ws_loop`，那才是破坏性变更，超出本次范围。
+- 但**语义**确已改变（从「全局单服务台」变为「按诊室多服务台」），按文档开头的冻结纪律，仍须 **A / B / C 三人各确认一次**后生效；确认前以本文档为唯一口径。
+- 已知遗留：`RECALL` / `SKIP` / `FINISH` 仅按 `ticket_no` 校验，未校验该票是否属于发起请求的 `room`（`queue.execute` 不接收 room）。当前由 B 的医生页从 `rooms[room]` 取号，实际不会串台；若需服务端强校验，属后续扩展。

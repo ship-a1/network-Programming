@@ -3,6 +3,9 @@
 The queue is the single source of truth for the hospital waiting system.  All
 mutations and request de-duplication run under one re-entrant lock so that
 concurrent TCP connections observe one consistent ticket sequence.
+
+Calling tickets are grouped by room: each room may have at most one patient
+"in consultation", so different rooms can call patients concurrently.
 """
 
 from __future__ import annotations
@@ -190,8 +193,10 @@ class QueueState:
         if not isinstance(room, str) or not room:
             return self._error(1003, "room 必须为非空字符串")
 
-        if self._current_ticket_locked() is not None:
-            return self._error(2003, "当前仍有患者正在就诊")
+        # 占用判定以 room 为单位：只有同一诊室已有正在就诊票才拒绝，
+        # 其他诊室仍可各自叫号。全局唯一 calling 的旧语义已废弃。
+        if self._calling_ticket_in_room_locked(room) is not None:
+            return self._error(2003, "该诊室已有患者正在就诊")
 
         next_ticket = next(
             (ticket for ticket in self._tickets if ticket.state == "waiting"),
@@ -299,14 +304,27 @@ class QueueState:
             return None, self._error(2003, "票号当前状态不允许该操作")
         return ticket, None
 
-    def _current_ticket_locked(self) -> Ticket | None:
+    def _calling_ticket_in_room_locked(self, room: str) -> Ticket | None:
         return next(
-            (ticket for ticket in self._tickets if ticket.state == "calling"),
+            (
+                ticket
+                for ticket in self._tickets
+                if ticket.state == "calling" and ticket.room == room
+            ),
             None,
         )
 
     def _build_snapshot_locked(self, now: float) -> dict[str, Any]:
-        current = self._current_ticket_locked()
+        calling = [
+            ticket for ticket in self._tickets if ticket.state == "calling"
+        ]
+        # current 保留单对象（最近一次叫号的票），以兼容 B 的严格信封校验
+        # 与候诊大屏；多诊室并行的完整状态以 rooms 为准。
+        current = max(
+            calling,
+            key=lambda ticket: (ticket.called_ts or 0.0, ticket.ticket_no),
+            default=None,
+        )
         waiting = [
             {
                 "ticket_no": ticket.ticket_no,
@@ -317,9 +335,12 @@ class QueueState:
             for ticket in self._tickets
             if ticket.state == "waiting"
         ]
-        rooms: dict[str, dict[str, str]] = {}
-        if current is not None and current.room is not None:
-            rooms[current.room] = {"ticket_no": current.ticket_no}
+        # 按诊室汇总所有正在就诊票：不同 room 可同时各有一条。
+        rooms: dict[str, dict[str, str]] = {
+            ticket.room: {"ticket_no": ticket.ticket_no}
+            for ticket in calling
+            if ticket.room is not None
+        }
 
         return {
             "seq": self._seq,
